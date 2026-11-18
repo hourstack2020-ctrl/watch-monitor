@@ -223,17 +223,31 @@ def install(app, connect, protected):
                 updates[brand]={'date':observed.isoformat(),'updated':checked.isoformat(),'count':count}
                 rows.extend(c.execute("""SELECT p.source_id,p.variant_key,p.brand,p.series,p.model,p.title,p.image_url,p.url,
                     h.price,prev.price,(SELECT jsonb_agg(jsonb_build_object('date',d.observed_date,'price',d.price) ORDER BY d.observed_date)
-                    FROM market_trend_prices d WHERE d.source_id=p.source_id AND d.variant_key=p.variant_key AND d.observed_date >= %s),h.observed_date
-                    FROM market_trend_products p JOIN market_trend_prices h USING(source_id,variant_key)
+                    FROM market_trend_prices d WHERE d.source_id=p.source_id AND d.variant_key=p.variant_key
+                    AND d.observed_date >= h.observed_date - 365),h.observed_date,h.checked_at,
+                    (h.observed_date=%s AND h.checked_at=%s) AS has_latest_quote
+                    FROM market_trend_products p
+                    JOIN LATERAL (SELECT price,observed_date,checked_at,source_id,variant_key
+                        FROM market_trend_prices WHERE source_id=p.source_id AND variant_key=p.variant_key
+                        ORDER BY observed_date DESC LIMIT 1) h ON true
                     LEFT JOIN market_trend_prices prev ON prev.source_id=h.source_id AND prev.variant_key=h.variant_key
-                    AND prev.observed_date=h.observed_date-1 WHERE p.brand=%s AND h.observed_date=%s AND h.checked_at=%s
-                    ORDER BY p.series,p.model,p.source_id""",(observed-timedelta(days=365),brand,observed,checked)).fetchall())
-        fields=['source_id','variant_key','brand','series','model','title','image_url','url','price','previous_price','history','date']
+                    AND prev.observed_date=h.observed_date-1 WHERE p.brand=%s
+                    ORDER BY p.series,p.model,p.source_id""",(observed,checked,brand)).fetchall())
+        fields=['source_id','variant_key','brand','series','model','title','image_url','url','price','previous_price','history','date','quote_updated','has_latest_quote']
         items=[]
         for r in rows:
             item=dict(zip(fields,r));item['date']=item['date'].isoformat()
+            item['quote_updated']=item['quote_updated'].isoformat()
             if item['brand'] in VISIBLE_SERIES and item['series'] not in VISIBLE_SERIES[item['brand']]:continue
             items.append(item)
+        # Retained quotes must remain reachable even if a series leaves the latest catalogue menu.
+        for brand in BRANDS.values():
+            retained={x['series'] for x in items if x['brand']==brand}
+            menu=next((x for x in menus if x['brand']==brand),None)
+            if menu is None and retained:
+                menu={'brand':brand,'series':[]};menus.append(menu)
+            if menu is not None:
+                menu['series']=sorted(set(menu.get('series',[]))|retained)
         for menu in menus:
             if menu['brand'] in VISIBLE_SERIES:menu['series']=[s for s in menu['series'] if s in VISIBLE_SERIES[menu['brand']]]
         return jsonify(items=items,brands=list(BRANDS.values()),updated=max((x['updated'] for x in updates.values()),default=None),
@@ -260,3 +274,4 @@ def install(app, connect, protected):
             with connect() as c:c.execute("UPDATE market_update_state SET status='failed',finished=now(),error='無法啟動行情更新，請重試' WHERE singleton=true")
             return jsonify(error='無法啟動行情更新'),503
         return jsonify(started=True,brand=brand_slug),202
+

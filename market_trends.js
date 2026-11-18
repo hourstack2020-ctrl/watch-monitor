@@ -111,13 +111,16 @@ function renderMarketTrends(reset=true){
  $('marketMore').hidden=rows.length<=marketLimit;
  $('marketCards').innerHTML=rows.slice(0,marketLimit).map(x=>{
    let group='';const key=x.brand+'｜'+x.series;if(key!==heading){heading=key;group=`<h3 style="grid-column:1/-1;margin:12px 0 0">${esc(x.brand)} · ${esc(x.series)}</h3>`}
-   const change=x.previous_price===null?null:x.price-x.previous_price;
-   const changeText=change===null?'尚無前一天資料 · 待累積':change===0?'與前一天持平':`${change>0?'▲ 漲價':'▼ 降價'} ${marketHKD(Math.abs(change))}（${(Math.abs(change)/x.previous_price*100).toFixed(2)}%）`;
+   const stale=x.has_latest_quote===false;
+   const quoteStatus=stale?`<div style="color:#805d20;font-size:13px;margin-top:8px">暫無最新報價 · 保留歷史資訊</div>`:'';
+   const quoteDate=`<div class="muted" style="font-size:12px;margin-top:6px">最後報價日期：${esc(x.date||marketData.date)}</div>`;
+   const change=x.previous_price==null?null:x.price-x.previous_price;
+   const changeText=(stale?'最後報價當日：':'')+(change===null?'尚無前一天資料 · 待累積':change===0?'與前一天持平':`${change>0?'▲ 漲價':'▼ 降價'} ${marketHKD(Math.abs(change))}（${(Math.abs(change)/x.previous_price*100).toFixed(2)}%）`);
    const color=change>0?'#b42318':change<0?'#08784b':'#60748a';
    const itemCutoff=Date.parse((x.date||marketData.date||'2000-01-01')+'T00:00:00Z')-(days-1)*86400000;
    const history=(x.history||[]).filter(p=>Date.parse(p.date+'T00:00:00Z')>=itemCutoff);
-   return group+`<article class="market-card"><div class="market-heading">${x.image_url?`<img src="${esc(x.image_url)}" loading="lazy" alt="${esc(x.model)}" onerror="this.hidden=true">`:''}<div><div class="muted">${esc(x.series)}</div><strong>${esc(x.model)}</strong><div class="muted" style="font-size:11px">貨品 ${esc(x.source_id)}</div></div></div><div style="font-size:23px;font-weight:750;margin-top:12px">${marketHKD(x.price)}</div><div style="color:${color};font-weight:700;font-size:14px;margin:8px 0">${changeText}</div>${change!==null?`<div class="muted" style="font-size:12px">前一天 ${marketHKD(x.previous_price)}</div>`:''}${marketChart(history)}<div class="muted" style="font-size:12px">${history.length} 天紀錄 · ${esc(x.date||marketData.date)} · 港幣</div><details style="margin-top:10px"><summary>品相／完整名稱</summary><p style="font-size:13px">${esc(x.title)}</p></details><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:12px">查看 VIP Station ↗</a></article>`;
- }).join('')||'<p class="muted">來源目前沒有符合條件的在售公開報價；不以售罄或詢價資料代替。</p>';
+   return group+`<article class="market-card"><div class="market-heading">${x.image_url?`<img src="${esc(x.image_url)}" loading="lazy" alt="${esc(x.model)}" onerror="this.hidden=true">`:''}<div><div class="muted">${esc(x.series)}</div><strong>${esc(x.model)}</strong><div class="muted" style="font-size:11px">貨品 ${esc(x.source_id)}</div></div></div><div style="font-size:23px;font-weight:750;margin-top:12px">${marketHKD(x.price)}</div>${quoteStatus}${quoteDate}<div style="color:${color};font-weight:700;font-size:14px;margin:8px 0">${changeText}</div>${change!==null?`<div class="muted" style="font-size:12px">${stale?'最後報價前一天':'前一天'} ${marketHKD(x.previous_price)}</div>`:''}${marketChart(history)}<div class="muted" style="font-size:12px">${history.length} 天紀錄 · ${esc(x.date||marketData.date)} · 港幣</div><details style="margin-top:10px"><summary>品相／完整名稱</summary><p style="font-size:13px">${esc(x.title)}</p></details><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:12px">查看 VIP Station ↗</a></article>`;
+ }).join('')||'<p class="muted">目前沒有符合篩選條件的行情紀錄。</p>';
 }
 async function loadMarketTrends(){
  clearTimeout(marketPoll);
@@ -148,3 +151,4 @@ async function refreshMarketManually(){
  }catch(e){$('marketUpdateState').textContent=e.message;$('marketRefresh').disabled=false}
 }
 setInterval(()=>{if(document.visibilityState==='visible'&&!document.getElementById('marketPanel').hidden)loadMarketTrends()},60000);
+
