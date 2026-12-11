@@ -729,6 +729,18 @@ install_market_trends(app, connect, protected)
 def market_script():
     return send_file('market_trends.js')
 
+@app.get('/api/fb-prices')
+@protected
+def fb_prices():
+    with connect() as c:
+        row=c.execute('SELECT payload FROM public.fb_price_imports ORDER BY imported_at DESC,source_sha256 LIMIT 1').fetchone()
+    return jsonify(row[0] if row else {'listings':[], 'count':0})
+
+@app.get('/fb-prices.js')
+@protected
+def fb_prices_script():
+    return send_file(os.path.join(app.root_path, 'fb-prices.js'), max_age=0)
+
 @app.get('/api/watches')
 @protected
 def watches():
