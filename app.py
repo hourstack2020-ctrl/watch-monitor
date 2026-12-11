@@ -734,7 +734,46 @@ def market_script():
 def fb_prices():
     with connect() as c:
         row=c.execute('SELECT payload FROM public.fb_price_imports ORDER BY imported_at DESC,source_sha256 LIMIT 1').fetchone()
-    return jsonify(row[0] if row else {'listings':[], 'count':0})
+        if not row:
+            return jsonify({'listings': [], 'count': 0})
+        payload = row[0]
+        listings = payload['listings']
+        photo_ids = [fb_photo_id(listing.get('photo_url')) for listing in listings]
+        available = {photo_id for photo_id, in c.execute(
+            'SELECT photo_id FROM public.fb_price_photos WHERE photo_id = ANY(%s)',
+            (list({photo_id for photo_id in photo_ids if photo_id}),),
+        )}
+    return jsonify(dict(payload, listings=[
+        dict(listing, photo_preview_url=f'/api/fb-prices/photos/{photo_id}' if photo_id in available else None)
+        for listing, photo_id in zip(listings, photo_ids)
+    ]))
+
+def fb_photo_id(url):
+    if not isinstance(url, str):
+        return None
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        if parsed.scheme != 'https' or parsed.hostname not in ('www.facebook.com', 'facebook.com'):
+            return None
+        if parsed.path != '/photo.php':
+            return None
+        photo_ids = urllib.parse.parse_qs(parsed.query).get('fbid', [])
+        if len(photo_ids) == 1 and re.fullmatch(r'[0-9]{1,24}', photo_ids[0]):
+            return photo_ids[0]
+    except ValueError:
+        pass
+    return None
+
+@app.get('/api/fb-prices/photos/<photo_id>')
+@protected
+def fb_price_photo(photo_id):
+    if not re.fullmatch(r'[0-9]{1,24}', photo_id):
+        return Response(status=404)
+    with connect() as c:
+        row = c.execute('SELECT jpeg FROM public.fb_price_photos WHERE photo_id = %s', (photo_id,)).fetchone()
+    if not row:
+        return Response(status=404)
+    return Response(row[0], mimetype='image/jpeg', headers={'X-Content-Type-Options': 'nosniff'})
 
 @app.get('/fb-prices.js')
 @protected
